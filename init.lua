@@ -210,7 +210,7 @@ function obj:activate()
 
   local configuredModes = fnutils.map(self.modes, function(mode)
     return Mode(w:frame(), fnutils.mapCat(screen.allScreens(), function(s)
-      return fnutils.map(mode(w:application(), s), function(unit)
+      return fnutils.map(mode(w:application():title(), s:name()), function(unit)
         return margin(s:fromUnitRect(unit))
       end)
     end))
