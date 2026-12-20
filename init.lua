@@ -2,6 +2,7 @@ local canvas = require("hs.canvas")
 local fnutils = require("hs.fnutils")
 local geometry = require("hs.geometry")
 local hotkey = require("hs.hotkey")
+local json = require("hs.json")
 local screen = require("hs.screen")
 local window = require("hs.window")
 
@@ -173,6 +174,63 @@ local function View()
   }
 end
 
+local function HammerspoonFocusedWindow()
+  local w = window.focusedWindow()
+
+  return {
+    applicationTitle = w:application():title(),
+    frame = w:frame(),
+    setFrame = function(frame)
+      w:setFrame(frame)
+    end
+  }
+end
+
+local function Shortcut(name)
+  return {
+    isInstalled = function()
+      local command = string.format("shortcuts list | grep %s", name)
+      local handle = io.popen(command)
+
+      if handle then
+        local _ = handle:read("*a")
+        local ok, _, _ = handle:close()
+        return ok
+      end
+    end,
+
+    run = function(input)
+      local command = string.format("echo '%s' | shortcuts run %s", json.encode(input), name)
+      local handle = io.popen(command)
+
+      if handle then
+        local stdout = handle:read("*a")
+        handle:close()
+        return json.decode(stdout)
+      end
+    end
+  }
+end
+
+local function ShortcutsFrontmostWindow()
+  local shortcut = Shortcut("WindowPlaces")
+  local result = shortcut.run({ command = "get" })
+
+  return {
+    applicationTitle = result.app,
+    frame = geometry.rect(result.rect.x, result.rect.y, result.rect.w, result.rect.h),
+    setFrame = function(frame)
+      shortcut.run({
+        command = "set",
+        app = result.app,
+        window = result.window,
+        rect = { x = frame.x, y = frame.y, w = frame.w, h = frame.h },
+      })
+    end
+  }
+end
+
+
 function obj:init()
   self.workflow = Workflow()
   self.coordinator = Coordinator(View())
@@ -195,7 +253,7 @@ function obj:bindHotkeys(mappings)
 end
 
 function obj:activate()
-  local w = window.focusedWindow()
+  local w = Shortcut("WindowPlaces").isInstalled() and ShortcutsFrontmostWindow() or HammerspoonFocusedWindow()
 
   local _margin = 10
 
@@ -209,15 +267,15 @@ function obj:activate()
   end
 
   local configuredModes = fnutils.map(self.modes, function(mode)
-    return Mode(w:frame(), fnutils.mapCat(screen.allScreens(), function(s)
-      return fnutils.map(mode(w:application():title(), s:name()), function(unit)
+    return Mode(w.frame, fnutils.mapCat(screen.allScreens(), function(s)
+      return fnutils.map(mode(w.applicationTitle, s:name()), function(unit)
         return margin(s:fromUnitRect(unit))
       end)
     end))
   end)
 
   self.workflow.start(configuredModes, function(frame)
-    w:setFrame(frame)
+    w.setFrame(frame)
   end)
 end
 
